@@ -15,6 +15,7 @@ library(devtools)
 devtools::install_github("gbganalyst/forstringr")
 library(forstringr)
 library(flextable)
+library(binom)
 
 conflicted::conflicts_prefer(dplyr::pull)
 conflicted::conflicts_prefer(dplyr::filter)
@@ -37,6 +38,8 @@ data <- read.csv(file.path(data_folder,
 
 data_LU <- read.csv(file.path(data_folder, "raster_report_LUC.xlsx - report land use change categori.csv"), 
                         header = TRUE, encoding = "UTF-8")
+
+data_val_clust <- read.csv(file = "data/data_validation_with_clustering.csv")
 
 # Functions 
 
@@ -78,6 +81,13 @@ test_clustering_4 <- clustering_area(clustering_method = c("mask_follow_up"),
 
 test_clustering <- cbind(test_clustering_8, 
                          test_clustering_4)
+
+output_data <- cbind(data_val_clust, test_clustering |> 
+                       select(prediction_mask_follow_up)) |>
+  rename(`8T_VAL` = prediction_mask_follow_up)
+
+write.csv(output_data, 
+          file = "data/data_validation_with_clustering.csv")
 
 ```
 
@@ -165,8 +175,8 @@ data_LU_area_clus <- data_LU_area_clus[rownames(data_LU_area_clus) %in%
 
 ```{r val_res1}
 
-res1 <- calculate_accuracy(mapdata = test_clustering$prediction_mask_follow_up,
-                           refdata = test_clustering$reference_mask_follow_up)
+res1 <- calculate_accuracy(refdata = test_clustering$prediction_mask_follow_up,
+                           mapdata = test_clustering$reference_mask_follow_up)
 
 ```
 
@@ -179,6 +189,8 @@ cm <- confusion_matrix(
   maparea = data_LU_area_clus$area_ha,
   ma = as.data.frame.matrix(res1$table)
 )
+
+write.csv(file = "output/CM_val_LU_8T_VAL_LU_4T_MAP.csv", x = cm)
 
 ```
 
@@ -241,8 +253,8 @@ tempdata %>% set_table_properties(layout = "fixed")
 # )
 
 aa <- mapac::aa_card(
-  x = test_clustering$reference_mask_follow_up,
-  m = test_clustering$prediction_mask_follow_up,
+  m = test_clustering$reference_mask_follow_up,
+  x = test_clustering$prediction_mask_follow_up,
   w = data_LU_area_clus$area_ha/sum(data_LU_area_clus$area_ha),
   h = levels(factor(test_clustering$reference_mask_follow_up)),
   area = sum(data_LU_area_clus$area_ha),
@@ -285,6 +297,53 @@ waldo::compare(unname(sqrt(ua_pa_df$pa_var)), aa$stats$pa_se, tolerance = 1e-3)
 
 ```
 
+\newpage
+
+```{r eval = FALSE}
+#|label: tbl_conf_int_01
+#|tbl-cap: 95% confidence intervals for the UA
+
+CI <- binom.confint(diag(aa$cm), 
+                    rowSums(aa$cm), 
+                    methods = "ac", 
+                    conf.level = 0.95) %>% 
+  select(lower, mean, upper) %>% 
+  mutate(across(where(is.numeric), 
+                round, digits = 2))
+
+CI_UA <- cbind(
+  aa$stats$class, 
+  CI
+) %>% 
+  rename("Class" = "aa$stats$class")
+
+CI_UA
+
+```
+
+```{r}
+#| label: tbl-area_estimates
+#| tbl-cap: Estimated area in ha with its 95% conficence interval
+
+area_estimated <- aa$area
+
+z <- qnorm(1-0.05/2)
+
+area_estimated <- area_estimated %>% 
+  mutate(lower = area - z * area_ci,
+         mean = area,
+         upper = area + z * area_ci) %>% 
+  select(class, 
+         lower, 
+         mean, 
+         upper) %>% 
+  mutate(across(where(is.numeric), 
+                round, digits = 2))
+
+area_estimated %>% flextable()
+
+```
+
 ## Regeneses
 
 ```{r val_setting_up_regenesees, include = FALSE}
@@ -292,8 +351,8 @@ waldo::compare(unname(sqrt(ua_pa_df$pa_var)), aa$stats$pa_se, tolerance = 1e-3)
 # estimate areas using ReGenesees
 #################################
 observed_changes_RD <- data.frame(
-  map = as.factor(test_clustering$prediction_mask_follow_up),
-  ref = as.factor(test_clustering$reference_mask_follow_up))   %>%
+  ref = as.factor(test_clustering$prediction_mask_follow_up),
+  map = as.factor(test_clustering$reference_mask_follow_up))   %>%
   mutate(
     map = factor(map, levels = sort(unique(c(levels(map), levels(ref))))),
     map = factor(map, levels = levels(map))
